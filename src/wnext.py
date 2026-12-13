@@ -17,6 +17,7 @@ from src import cli_logging
 from src.config import load_config
 from src.entries import EntryProcessor
 from src.git import GitOperations
+from src.git.publish_lock import publish_lock
 from src.logs import LogManager
 from src.projects import ProjectFinder
 from src.publication import publish_manual_entry, warn_unpublished
@@ -44,82 +45,87 @@ def add_what_next_entry(entry_text: str, project_name: Optional[str], use_other:
     log_manager = LogManager(config)
     log_info = log_manager.get_log_file_info(project)
 
-    # Pull remote changes before reading the log, so a push made from
-    # another machine (or directly on GitHub) is already reflected in
-    # what we load and merge into below.
-    if log_info.has_git_repo and log_info.log_repo_path:
-        GitOperations(log_info.log_repo_path).pull()
-
-    # Load existing log data
-    log_data = log_manager.load_log(log_info)
-
-    # Determine subsection name within "Whats next".
-    # For commits, the "What I did" section uses the repository name passed
-    # from the git hook (e.g. order-service) even when the project (and thus
-    # log file location) corresponds to a parent mono-repo (e.g. lulu).
-    #
-    # We mirror that behaviour here by:
-    # - Keeping the project (and log file) resolution based on configuration
-    #   via ProjectFinder (so entries still go under the lulu project logs).
-    # - Using the git repository name, when available, as the default section
-    #   name within "Whats next" so that nested repos like order-service get
-    #   their own subsection under the parent project log.
-
-    def _find_git_root(path: Path) -> Optional[Path]:
-        current = path
-        while True:
-            if (current / ".git").is_dir():
-                return current
-
-            parent = current.parent
-            if parent == current:
-                return None
-            current = parent
-
-    git_root = _find_git_root(cwd)
-    default_section = git_root.name if git_root is not None else project.name
-
-    if use_other:
-        section_name = "other"
-    elif project_name is not None:
-        # When the user explicitly selects a project, keep the traditional
-        # behaviour of using that project name as the subsection.
-        section_name = project.name
-    else:
-        section_name = default_section
-
-    entry_processor = EntryProcessor()
-
-    # Get existing entries for the subsection
-    existing_entries = log_data.get_what_next_entries(section_name)
-
-    # Add the manual entry (avoids duplicates)
-    updated_entries = entry_processor.add_manual_entry(existing_entries, entry_text)
-
-    if len(updated_entries) > len(existing_entries):
-        log_data.set_what_next_entries(section_name, updated_entries)
-
-        # Save the updated log
-        log_manager.save_log(log_info, log_data)
-
-        # Commit and push if we have a git repository
+    # Hold the repo lock across pull, save, and publish.
+    with publish_lock(log_info.log_repo_path):
+        # Pull remote changes before reading the log, so a push made from
+        # another machine (or directly on GitHub) is already reflected in
+        # what we load and merge into below.
         if log_info.has_git_repo and log_info.log_repo_path:
-            git_ops = GitOperations(log_info.log_repo_path)
-            commit_message = f"Add What Next entry to {project.name} logs for {date.today().isoformat()}"
-            if not publish_manual_entry(
-                git_ops, log_info.log_repo_path, commit_message
-            ):
-                sys.exit(1)
+            GitOperations(log_info.log_repo_path).pull()
 
-        cli_logging.success(
-            f"Added 'Whats next' entry to {project.name} "
-            f"({'other' if use_other else section_name}): {entry_text}"
-        )
-    else:
-        cli_logging.warning(
-            f"'Whats next' entry already exists in {project.name} "
-            f"({'other' if use_other else section_name}): {entry_text}"
-        )
+        # Load existing log data
+        log_data = log_manager.load_log(log_info)
+
+        # Determine subsection name within "Whats next".
+        # For commits, the "What I did" section uses the repository name passed
+        # from the git hook (e.g. order-service) even when the project (and thus
+        # log file location) corresponds to a parent mono-repo (e.g. lulu).
+        #
+        # We mirror that behaviour here by:
+        # - Keeping the project (and log file) resolution based on configuration
+        #   via ProjectFinder (so entries still go under the lulu project logs).
+        # - Using the git repository name, when available, as the default section
+        #   name within "Whats next" so that nested repos like order-service get
+        #   their own subsection under the parent project log.
+
+        def _find_git_root(path: Path) -> Optional[Path]:
+            current = path
+            while True:
+                if (current / ".git").is_dir():
+                    return current
+
+                parent = current.parent
+                if parent == current:
+                    return None
+                current = parent
+
+        git_root = _find_git_root(cwd)
+        default_section = git_root.name if git_root is not None else project.name
+
+        if use_other:
+            section_name = "other"
+        elif project_name is not None:
+            # When the user explicitly selects a project, keep the traditional
+            # behaviour of using that project name as the subsection.
+            section_name = project.name
+        else:
+            section_name = default_section
+
+        entry_processor = EntryProcessor()
+
+        # Get existing entries for the subsection
+        existing_entries = log_data.get_what_next_entries(section_name)
+
+        # Add the manual entry (avoids duplicates)
+        updated_entries = entry_processor.add_manual_entry(existing_entries, entry_text)
+
+        if len(updated_entries) > len(existing_entries):
+            log_data.set_what_next_entries(section_name, updated_entries)
+
+            # Save the updated log
+            log_manager.save_log(log_info, log_data)
+
+            # Commit and push if we have a git repository
+            if log_info.has_git_repo and log_info.log_repo_path:
+                git_ops = GitOperations(log_info.log_repo_path)
+                commit_message = (
+                    f"Add What Next entry to {project.name} logs "
+                    f"for {date.today().isoformat()}"
+                )
+                if not publish_manual_entry(
+                    git_ops, log_info.log_repo_path, commit_message
+                ):
+                    sys.exit(1)
+
+            cli_logging.success(
+                f"Added 'Whats next' entry to {project.name} "
+                f"({'other' if use_other else section_name}): {entry_text}"
+            )
+        else:
+            cli_logging.warning(
+                f"'Whats next' entry already exists in {project.name} "
+                f"({'other' if use_other else section_name}): {entry_text}"
+            )
 
 
 def _parse_args(argv: List[str]) -> Tuple[str, Optional[str], bool]:

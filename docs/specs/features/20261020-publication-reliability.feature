@@ -31,6 +31,12 @@ Feature: Reliable and observable commit publication
     When a later automatic run succeeds
     Then the existing commit is pushed even when no new file changes exist
 
+  Scenario: Concurrent publish runs for one log repo wait for each other
+    Given two update_log runs target the same log repository
+    When they publish at the same time
+    Then the second waits until the first releases the repository lock
+    And neither run resets the worktree
+
   Scenario: Installed hooks capture the commit that supplied the message
     Given setup or install-precommit-hooks has installed hooks in a temporary home
     When a new source commit is created and log publication fails

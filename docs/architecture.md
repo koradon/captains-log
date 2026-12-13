@@ -23,9 +23,11 @@ the setup interpreter. POSIX `lsof` is optional: without it old locks require ma
 validation only. Both setup paths install this split.
 
 The updater loads config, rejects privacy/recursion skips, resolves the project and log
-location, and registers pending state. It waits for Git locks and attempts pull before
-reading the log. It saves the source entry locally even when synchronization is blocked,
-then stages all pending Markdown, commits, and pushes with the existing pull/retry policy.
+location, and registers pending state. It takes an exclusive `fcntl.flock` for that log
+repository, then waits for Git locks and attempts pull before reading the log. It saves
+the source entry locally even when synchronization is blocked, then stages all pending
+Markdown, commits, and pushes with the existing pull/retry policy. The lock is held across
+that pull, save, and push. A second publisher for the same repository waits.
 Old locks are removed only with age, ownership, and unchanged-file evidence. A clean
 worktree still attempts push for previously committed but unpublished entries.
 
@@ -33,7 +35,8 @@ Only successful publication clears the applicable saved-run markers. Failed runs
 nonzero and retain stage details. `btw`, `wtf`, `wnext`, and `stone` warn about those markers
 before their normal manual-entry flow, and report a failed publication of their own entry
 the same way (exit 1, pending record). A log directory without a Git repository is a plain
-local save with no pending state. This does not add serialization across writers.
+local save with no pending state. Publishers of one log repository serialize with the
+file lock under `~/.captains-log/locks`. The hook process does not hold that lock.
 
 ## Subsystems / modules
 
@@ -44,7 +47,7 @@ local save with no pending state. This does not add serialization across writers
 | `src/config/`, `src/projects/` | Configuration, privacy, and source-project resolution |
 | `src/entries/`, `src/logs/` | Markdown formatting, deduplication, storage, rollover |
 | `src/git/` | Isolated Git subprocess environment, lock handling, commit and sync |
-| `src/update_log.py`, `src/publication.py` | Automatic-run orchestration, diagnostics, pending state |
+| `src/update_log.py`, `src/publication.py`, `src/replay_pending.py` | Automatic-run orchestration, diagnostics, pending state, and pending replay |
 
 ## Data model / storage
 

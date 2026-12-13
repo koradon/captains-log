@@ -15,6 +15,7 @@ from src import cli_logging
 from src.config import load_config
 from src.entries import EntryProcessor
 from src.git import CommitParser, GitOperations
+from src.git.publish_lock import publish_lock
 from src.logs import LogManager
 from src.projects import ProjectFinder
 from src.publication import PublicationRun
@@ -143,7 +144,7 @@ def _argument_error(message):
     raise SystemExit(2)
 
 
-def _update(repo_name, repo_path, commit_sha, commit_msg, run):
+def _update(repo_name, repo_path, commit_sha, commit_msg, run, log_date=None):
     saved = False
     try:
         config = load_config()
@@ -165,56 +166,62 @@ def _update(repo_name, repo_path, commit_sha, commit_msg, run):
             return 0
 
         log_manager = LogManager(config)
-        log_info = log_manager.get_log_file_info(project)
-        # A project-specific log repo also needs the recursion guard.
-        if (
-            log_info.log_repo_path
-            and Path(repo_path).resolve() == log_info.log_repo_path.resolve()
-        ):
-            print("Skipping log update: Running from within log repository")
-            return 0
-        git_ops = None
-        if log_info.has_git_repo and log_info.log_repo_path:
-            run.start_pending(log_info.log_repo_path, log_info.file_path)
-            git_ops = GitOperations(log_info.log_repo_path)
+        destination = getattr(project, "log_repo", None) or config.global_log_repo
+        with publish_lock(destination):
+            if log_date is None:
+                log_info = log_manager.get_log_file_info(project)
+            else:
+                log_info = log_manager.get_log_file_info(project, log_date)
+            # A project-specific log repo also needs the recursion guard.
+            if (
+                log_info.log_repo_path
+                and Path(repo_path).resolve() == log_info.log_repo_path.resolve()
+            ):
+                print("Skipping log update: Running from within log repository")
+                return 0
+            git_ops = None
+            if log_info.has_git_repo and log_info.log_repo_path:
+                run.start_pending(log_info.log_repo_path, log_info.file_path)
+                git_ops = GitOperations(log_info.log_repo_path)
+                run.git_ops = git_ops
+                if git_ops.wait_for_locks():
+                    git_ops.stage = "pull"
+                    git_ops.pull()
+                # A failed pull must not prevent saving the source entry locally.
+                # commit_and_push will expose a failed publication (or recover later).
+                run.git_ops = None
+
+            run.stage = "read"
+            log_data = log_manager.load_log(log_info)
+            processor = EntryProcessor()
+            updated = processor.update_commit_entries(
+                log_data.get_repo_entries(repo_name),
+                commit_sha,
+                commit_msg,
+            )
+            log_data.set_repo_entries(repo_name, updated)
+            run.stage = "save"
+            log_manager.save_log(log_info, log_data)
+            saved = True
+            print(f"Saved locally for {repo_name} in project {project.name}")
+
+            if git_ops is None:
+                return 0
+
+            run.update_pending(saved_locally=True)
             run.git_ops = git_ops
-            if git_ops.wait_for_locks():
-                git_ops.stage = "pull"
-                git_ops.pull()
-            # A failed pull must not prevent saving the source entry locally.
-            # commit_and_push will expose a failed publication (or recover later).
-            run.git_ops = None
+            logged_on = log_info.date_created or date.today()
+            commit_message = f"Update {project.name} logs for {logged_on.isoformat()}"
+            if not git_ops.commit_and_push(commit_message):
+                run.exit_status = 1
+                run.update_pending()
+                print(f"Saved locally; NOT published; pending={run.marker}")
+                return 1
 
-        run.stage = "read"
-        log_data = log_manager.load_log(log_info)
-        processor = EntryProcessor()
-        updated = processor.update_commit_entries(
-            log_data.get_repo_entries(repo_name),
-            commit_sha,
-            commit_msg,
-        )
-        log_data.set_repo_entries(repo_name, updated)
-        run.stage = "save"
-        log_manager.save_log(log_info, log_data)
-        saved = True
-        print(f"Saved locally for {repo_name} in project {project.name}")
-
-        if git_ops is None:
+            run.exit_status = 0
+            run.published()
+            print(f"Published log for {repo_name} in project {project.name}")
             return 0
-
-        run.update_pending(saved_locally=True)
-        run.git_ops = git_ops
-        commit_message = f"Update {project.name} logs for {date.today().isoformat()}"
-        if not git_ops.commit_and_push(commit_message):
-            run.exit_status = 1
-            run.update_pending()
-            print(f"Saved locally; NOT published; pending={run.marker}")
-            return 1
-
-        run.exit_status = 0
-        run.published()
-        print(f"Published log for {repo_name} in project {project.name}")
-        return 0
     except Exception as exc:
         run.exit_status = 1
         print(f"Error updating log: {exc}")

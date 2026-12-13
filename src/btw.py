@@ -15,6 +15,7 @@ from src import cli_logging
 from src.config import load_config
 from src.entries import EntryProcessor
 from src.git import GitOperations
+from src.git.publish_lock import publish_lock
 from src.logs import LogManager
 from src.projects import ProjectFinder
 from src.publication import publish_manual_entry, warn_unpublished
@@ -39,38 +40,45 @@ def add_manual_entry(entry_text: str):
     log_manager = LogManager(config)
     log_info = log_manager.get_log_file_info(project)
 
-    # Load existing log data
-    log_data = log_manager.load_log(log_info)
+    # Hold the repo lock across the read, save, and publish so a background
+    # updater cannot pull this worktree while it has uncommitted edits.
+    with publish_lock(log_info.log_repo_path):
+        log_data = log_manager.load_log(log_info)
 
-    # Process the manual entry
-    entry_processor = EntryProcessor()
-    category = "other"
+        # Process the manual entry
+        entry_processor = EntryProcessor()
+        category = "other"
 
-    # Get or create entries for the 'other' category
-    other_entries = log_data.get_repo_entries(category)
+        # Get or create entries for the 'other' category
+        other_entries = log_data.get_repo_entries(category)
 
-    # Add the manual entry
-    updated_entries = entry_processor.add_manual_entry(other_entries, entry_text)
+        # Add the manual entry
+        updated_entries = entry_processor.add_manual_entry(other_entries, entry_text)
 
-    # Check if entry was actually added (avoid duplicates)
-    if len(updated_entries) > len(other_entries):
-        # Update log data
-        log_data.set_repo_entries(category, updated_entries)
-        # Save the updated log with 'other' at the end
-        log_manager.save_log(log_info, log_data)
+        # Check if entry was actually added (avoid duplicates)
+        if len(updated_entries) > len(other_entries):
+            # Update log data
+            log_data.set_repo_entries(category, updated_entries)
+            # Save the updated log with 'other' at the end
+            log_manager.save_log(log_info, log_data)
 
-        # Commit and push if we have a git repository
-        if log_info.log_repo_path is not None:
-            git_ops = GitOperations(log_info.log_repo_path)
-            commit_message = f"Add manual entry to {project.name} logs for {date.today().isoformat()}"
-            if not publish_manual_entry(
-                git_ops, log_info.log_repo_path, commit_message
-            ):
-                sys.exit(1)
+            # Commit and push if we have a git repository
+            if log_info.log_repo_path is not None:
+                git_ops = GitOperations(log_info.log_repo_path)
+                commit_message = (
+                    f"Add manual entry to {project.name} logs "
+                    f"for {date.today().isoformat()}"
+                )
+                if not publish_manual_entry(
+                    git_ops, log_info.log_repo_path, commit_message
+                ):
+                    sys.exit(1)
 
-        cli_logging.success(f"Added entry to {project.name} log: {entry_text}")
-    else:
-        cli_logging.warning(f"Entry already exists in {project.name} log: {entry_text}")
+            cli_logging.success(f"Added entry to {project.name} log: {entry_text}")
+        else:
+            cli_logging.warning(
+                f"Entry already exists in {project.name} log: {entry_text}"
+            )
 
 
 def main():

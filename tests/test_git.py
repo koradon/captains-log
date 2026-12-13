@@ -4,6 +4,7 @@ import subprocess
 from unittest.mock import ANY, MagicMock, patch
 
 from src.git import CommitParser, GitOperations
+from src.git.git_operations import present_git_advice
 
 
 def porcelain_z(*entries: str) -> bytes:
@@ -270,6 +271,32 @@ def test_git_operations_pull_no_remote(mock_run, tmp_path):
         "Warning: Failed to pull changes: fatal: No remote repository specified."
     )
     mock_run.assert_called_once()
+
+
+@patch("subprocess.run")
+def test_pull_failure_labels_git_reset_advice_as_not_run(mock_run, tmp_path):
+    """Git's suggested reset is logged as advice, not as a command we ran."""
+    repo_path = tmp_path / "repo"
+    git_ops = GitOperations(repo_path)
+    advice = (
+        "fatal: Cannot fast-forward your working tree.\n"
+        "After making sure that you saved anything precious from\n"
+        "$ git diff abc\n"
+        "output, run\n"
+        "$ git reset --hard\n"
+        "to recover.\n"
+    )
+    mock_run.side_effect = subprocess.CalledProcessError(1, "git pull", stderr=advice)
+
+    with patch("builtins.print") as mock_print:
+        result = git_ops.pull()
+
+    assert result is False
+    printed = mock_print.call_args[0][0]
+    assert "git advice (not run by captains-log): git reset --hard" in printed
+    assert "$ git reset --hard" not in printed
+    assert "git advice (not run by captains-log): git diff abc" in printed
+    assert present_git_advice(advice).startswith("fatal: Cannot fast-forward")
 
 
 @patch("subprocess.run")

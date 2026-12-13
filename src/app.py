@@ -132,6 +132,15 @@ def stone(
         raise typer.Exit(code=1) from None
 
 
+@app.command(name="replay-pending")
+def replay_pending() -> None:
+    """Replay unpublished pending runs through the updater."""
+    from src.replay_pending import replay_pending_queue
+
+    if replay_pending_queue():
+        raise typer.Exit(code=1)
+
+
 @app.command()
 def setup() -> None:
     """Set up Captain's Log for the first time."""

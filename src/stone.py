@@ -19,6 +19,7 @@ from pathlib import Path
 from src import cli_logging
 from src.config import Config, load_config
 from src.git import GitOperations
+from src.git.publish_lock import publish_lock
 from src.logs.log_manager import LogManager
 from src.projects import ProjectFinder, ProjectInfo
 from src.publication import publish_manual_entry, warn_unpublished
@@ -119,28 +120,30 @@ def add_milestone_entry(entry_text: str) -> None:
     warn_unpublished()
     config, project = resolve_project()
 
-    # Pull remote changes before deciding where the entry goes, since the
-    # destination (flat milestone.md vs <year>/milestone.md) depends on
-    # whether a <year>/ directory already exists locally. Pulling first
-    # ensures a rollover pushed from another machine (or directly on GitHub)
-    # is reflected in that decision, instead of writing to a now-stale path.
+    # Hold the repo lock across pull, save, and publish.
     log_repo_path = project.log_repo or config.global_log_repo
-    if log_repo_path is not None:
-        GitOperations(log_repo_path).pull()
+    with publish_lock(log_repo_path):
+        # Pull remote changes before deciding where the entry goes, since the
+        # destination (flat milestone.md vs <year>/milestone.md) depends on
+        # whether a <year>/ directory already exists locally. Pulling first
+        # ensures a rollover pushed from another machine (or directly on GitHub)
+        # is reflected in that decision, instead of writing to a now-stale path.
+        if log_repo_path is not None:
+            GitOperations(log_repo_path).pull()
 
-    ctx = build_milestone_context(config, project)
-    emoji = random.choice(EMOJIS)
+        ctx = build_milestone_context(config, project)
+        emoji = random.choice(EMOJIS)
 
-    append_milestone_entry(ctx.file_path, ctx.log_date, entry_text, emoji)
+        append_milestone_entry(ctx.file_path, ctx.log_date, entry_text, emoji)
 
-    # Commit and push if we have a git repository backing the logs
-    if log_repo_path is not None:
-        git_ops = GitOperations(log_repo_path)
-        commit_message = (
-            f"Add milestone entry to {ctx.project.name} for {ctx.log_date.year}"
-        )
-        if not publish_manual_entry(git_ops, log_repo_path, commit_message):
-            raise SystemExit(1)
+        # Commit and push if we have a git repository backing the logs
+        if log_repo_path is not None:
+            git_ops = GitOperations(log_repo_path)
+            commit_message = (
+                f"Add milestone entry to {ctx.project.name} for {ctx.log_date.year}"
+            )
+            if not publish_manual_entry(git_ops, log_repo_path, commit_message):
+                raise SystemExit(1)
 
 
 def main() -> None:
