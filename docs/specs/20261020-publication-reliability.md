@@ -51,6 +51,17 @@ Background logging must distinguish those outcomes and retain inspectable pendin
   then launch `update_log` in the background with output appended to
   `~/.captains-log/update-log.log`. Publication failures never veto or delay a user commit.
   Existing pre-commit message validation retains its existing veto behavior.
+- Publish runs for one log repository, including manual `btw`, `wtf`, `wnext`, and `stone`
+  writes, take an exclusive `fcntl.flock` on `~/.captains-log/locks/<sha256>.lock` for the
+  resolved repository path and hold it across pull, local save, and push. A second run waits.
+  The post-commit hook does not take this lock and still returns immediately.
+- When a failed pull's git output includes a suggested `$ ` command, the updater logs that
+  line as git advice and does not present it as a command it ran. It still does not execute
+  the suggested command.
+- `captains-log replay-pending` (and `python -m src.replay_pending`) re-runs each
+  `~/.captains-log/pending/*.json` record through the updater for the date in its log file
+  name. A record whose commit is already in that file, or in the month-rolled copy of it,
+  is skipped. The pending file is removed only after a skip or a successful run.
 
 ## Behavior and migration
 
@@ -69,8 +80,10 @@ interpreter for isolated installs.
 Inspect pending JSON files and search `update-log.log` by `run` or full source SHA to
 correlate failures. Resolve uncertain locks manually only after inspecting ownership;
 the next source commit retries the full local backlog. A manual command warns before its
-own work; automatic publication owns clearing automatic-run markers. This change does not
-serialize concurrent writers or alter the existing multi-machine merge strategy.
+own work; automatic publication owns clearing automatic-run markers. Writers on one machine
+serialize per log repository with `fcntl.flock`. Concurrent edits from different machines
+still merge with the existing pull and union-merge strategy. `replay-pending` is the way to
+publish records that never reached the updater's save stage.
 
 ## Acceptance scenarios (BDD)
 

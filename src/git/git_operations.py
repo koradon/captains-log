@@ -23,6 +23,26 @@ _GIT_ENV_VARS_TO_STRIP = (
 )
 
 
+def present_git_advice(text: str) -> str:
+    """Label git's suggested commands so they are not logged as actions we took.
+
+    Git's fast-forward failure tells the reader to run commands such as
+    ``git reset --hard``. Those lines start with ``$ ``. The updater still
+    only prints them; it does not run them.
+    """
+    trailing_newline = text.endswith("\n")
+    lines = []
+    for line in text.splitlines():
+        if line.startswith("$ "):
+            lines.append(f"git advice (not run by captains-log): {line[2:]}")
+        else:
+            lines.append(line)
+    rendered = "\n".join(lines)
+    if trailing_newline:
+        rendered += "\n"
+    return rendered
+
+
 class GitOperations:
     """Handles git operations for the log repository."""
 
@@ -400,7 +420,10 @@ class GitOperations:
                     "Resolve manually by running 'git pull' in the log repository."
                 )
             else:
-                print(f"Warning: Failed to pull changes: {e.stderr or e}")
+                print(
+                    "Warning: Failed to pull changes: "
+                    + present_git_advice(e.stderr or str(e))
+                )
             return False
 
     def ensure_merge_driver(self) -> bool:

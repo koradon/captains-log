@@ -10,3 +10,4 @@
 | [0006-privacy-precedence-env-over-config.md](0006-privacy-precedence-env-over-config.md) | Privacy precedence: env var overrides config | accepted |
 | [0007-hatch-vcs-and-grow-release-automation.md](0007-hatch-vcs-and-grow-release-automation.md) | Release automation: hatch-vcs + grow.py | accepted |
 | [0008-observable-post-commit-publication.md](0008-observable-post-commit-publication.md) | Observable publication after source commits exist | accepted |
+| [0009-serialize-publication-per-log-repository.md](0009-serialize-publication-per-log-repository.md) | Serialize publication per log repository | accepted |
