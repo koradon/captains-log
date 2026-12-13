@@ -441,7 +441,7 @@ def test_half_finished_month_grouping_publishes_backlog_and_clears_pending(sandb
         )
         + "\n"
     )
-    (logs / source.name / "2026.11.01.md").write_text(
+    (logs / source.name / "2020.11.01.md").write_text(
         "# What I did\n\n## other\n- queued backlog entry\n\n# Whats next\n\n\n"
         "# What Broke or Got Weird\n"
     )
@@ -449,7 +449,7 @@ def test_half_finished_month_grouping_publishes_backlog_and_clears_pending(sandb
     result = update(source, "Fresh entry after grouping fix")
 
     assert result.returncode == 0, result.stdout + result.stderr
-    remote_log = git(remote, "show", f"main:{source.name}/2026.11.01.md")
+    remote_log = git(remote, "show", f"main:{source.name}/2020/11/2020.11.01.md")
     assert "queued backlog entry" in remote_log
     assert "Fresh entry after grouping fix" in git(
         remote, "grep", "Fresh entry after grouping fix", "main"
