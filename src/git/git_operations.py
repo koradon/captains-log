@@ -157,6 +157,31 @@ class GitOperations:
         env = {k: v for k, v in os.environ.items() if k not in _GIT_ENV_VARS_TO_STRIP}
         return subprocess.run(["git"] + args, env=env, **kwargs)
 
+    def main_checkout(self) -> Path | None:
+        """Return the main checkout for a linked worktree, if Git reports one."""
+        if not (self.repo_path / ".git").is_file():
+            return None
+
+        try:
+            result = self._run_git(
+                ["-C", str(self.repo_path), "worktree", "list", "--porcelain", "-z"],
+                capture_output=True,
+                check=True,
+                timeout=2,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+        # Git lists the main checkout first, including a bare repository if present.
+        first, *attributes = result.stdout.split(b"\0\0", 1)[0].split(b"\0")
+        if not first.startswith(b"worktree ") or b"bare" in attributes:
+            return None
+        main = Path(os.fsdecode(first[len(b"worktree ") :])).resolve()
+        # With --separate-git-dir, Git can list the metadata path as the main entry.
+        if main != self.repo_path.resolve() and (main / ".git").exists():
+            return main
+        return None
+
     def has_changes(self) -> bool:
         """Check if there are any uncommitted changes in the repository.
 

@@ -23,9 +23,11 @@ the setup interpreter. POSIX `lsof` is optional: without it old locks require ma
 validation only. Both setup paths install this split.
 
 The updater loads config, rejects privacy/recursion skips, resolves the project and log
-location, and registers pending state. It takes an exclusive `fcntl.flock` for that log
-repository, then waits for Git locks and attempts pull before reading the log. It saves
-the source entry locally even when synchronization is blocked, then stages all pending
+location, and registers pending state. Linked worktree commits use the main checkout for
+project matching and repository headings when Git reports a non-bare main checkout.
+It takes an exclusive `fcntl.flock` for that log repository, then waits for Git locks
+and attempts pull before reading the log. It saves the source entry locally even when
+synchronization is blocked, then stages all pending
 Markdown, commits, and pushes with the existing pull/retry policy. The lock is held across
 that pull, save, and push. A second publisher for the same repository waits.
 Old locks are removed only with age, ownership, and unchanged-file evidence. A clean
