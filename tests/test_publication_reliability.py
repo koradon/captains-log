@@ -197,6 +197,35 @@ def update(source, message):
     )
 
 
+def test_linked_worktree_uses_the_same_daily_log_and_heading(sandbox, tmp_path):
+    """Commits from a worktree should group with its project, not its folder name."""
+    home, remote, logs, source = sandbox
+    config = home / ".captains-log" / "config.yml"
+    config.write_text(
+        f"global_log_repo: {logs}\nprojects:\n  engineering:\n    root: {source}\n"
+    )
+    worktree = tmp_path / "checkout-a83d21"
+    git(source, "worktree", "add", "--detach", str(worktree))
+    git(source, "commit", "--allow-empty", "-m", "Document checkout options")
+    git(worktree, "commit", "--allow-empty", "-m", "Fix checkout path handling")
+    main_sha = git(source, "rev-parse", "--short=7", "HEAD")
+    worktree_sha = git(worktree, "rev-parse", "--short=7", "HEAD")
+
+    main_result = update(source, "Document checkout options")
+    worktree_result = update(worktree, "Fix checkout path handling")
+
+    assert main_result.returncode == worktree_result.returncode == 0
+    paths = git(remote, "ls-tree", "-r", "--name-only", "main").splitlines()
+    log_path = next(path for path in paths if path.startswith("engineering/"))
+    assert [path for path in paths if path.endswith(".md")] == [log_path]
+    content = git(remote, "show", f"main:{log_path}")
+    assert [line for line in content.splitlines() if line.startswith("## ")] == [
+        f"## {source.name}"
+    ]
+    assert f"- ({main_sha}) Document checkout options" in content
+    assert f"- ({worktree_sha}) Fix checkout path handling" in content
+
+
 def test_live_lock_reports_local_save_and_next_run_publishes_backlog(sandbox):
     home, remote, logs, source = sandbox
     lock = logs / ".git" / "index.lock"

@@ -148,9 +148,15 @@ def _update(repo_name, repo_path, commit_sha, commit_msg, run, log_date=None):
     saved = False
     try:
         config = load_config()
-        if CommitParser.should_skip_commit(
+        source_path = Path(repo_path).resolve()
+        main_checkout = GitOperations(source_path).main_checkout()
+        project_path = main_checkout or source_path
+        if main_checkout is not None:
+            repo_name = run.repo = main_checkout.name
+
+        if config.global_log_repo == source_path or CommitParser.should_skip_commit(
             commit_sha,
-            repo_path,
+            str(project_path),
             str(config.global_log_repo) if config.global_log_repo else None,
         ):
             if not CommitParser.is_valid_commit_sha(commit_sha):
@@ -160,7 +166,7 @@ def _update(repo_name, repo_path, commit_sha, commit_msg, run, log_date=None):
             return 0
 
         run.stage = "project"
-        project = ProjectFinder(config).find_project(repo_path)
+        project = ProjectFinder(config).find_project(str(project_path))
         if project.is_private:
             print("Skipping log update: repository is private")
             return 0
@@ -173,9 +179,9 @@ def _update(repo_name, repo_path, commit_sha, commit_msg, run, log_date=None):
             else:
                 log_info = log_manager.get_log_file_info(project, log_date)
             # A project-specific log repo also needs the recursion guard.
-            if (
-                log_info.log_repo_path
-                and Path(repo_path).resolve() == log_info.log_repo_path.resolve()
+            if log_info.log_repo_path and log_info.log_repo_path.resolve() in (
+                source_path,
+                project_path,
             ):
                 print("Skipping log update: Running from within log repository")
                 return 0
