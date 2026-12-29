@@ -94,6 +94,19 @@ projects:
     private: true   # commits will not be logged
 ```
 
+#### Repositories Checked Out Elsewhere
+
+Worktrees and clones outside a project's `root` still join it when the root holds a clone of
+the same repository. If it does not, list the repository's origin under `remotes`:
+
+```yaml
+projects:
+  work-repos:
+    root: /path/to/work/repos/work-repos
+    remotes:
+      - git@github.com:me/mobile-app.git   # HTTPS and SSH spellings are equivalent
+```
+
 #### Private Repositories
 
 Set `private: true` on a project to prevent its commits from appearing in the daily log. The post-commit hook still runs but skips the logging step, so other features (`btw`, `wtf`, `wnext`, `stone`) remain available.
@@ -202,8 +215,8 @@ stone "Completed migration to new infrastructure"
   - If you're in a configured project directory → logs to that project
   - Clones and worktrees outside configured roots can still join the same project; see
     [project grouping rules](docs/adr/0004-project-grouping-tolerates-pooled-worktrees.md)
-    for directory-name matching and equivalent HTTPS/SSH origin URLs
-  - Otherwise → uses the repository directory name as project
+    for matching by origin and equivalent HTTPS/SSH origin URLs
+  - Otherwise → uses the repository name from origin, or the main checkout's directory name
 - **Different Sections**:
   - `btw` entries appear in the "What I did" section under "## other"
   - `wtf` entries appear in the "What Broke or Got Weird" section

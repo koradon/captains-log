@@ -57,11 +57,11 @@ Each is a small package with a `*_models.py` (dataclasses) and the logic that op
 - `config/` — loads `~/.captains-log/config.yml` into a `Config`/`ProjectConfig` dataclass
   tree. `ProjectConfig.is_private()` checks the `CAPTAINS_LOG_PRIVATE` env var before falling
   back to the config file's `private:` flag (env > config > default).
-- `projects/` — `ProjectFinder` maps a repo path to a `ProjectInfo` by matching configured
-  project roots (supports nested repos, and a repo checked out elsewhere entirely — e.g. a
-  pooled worktree — still groups under an umbrella root if its directory name matches one of
-  that root's own nested repos and the two checkouts agree on their origin remote whenever
-  both expose one), falling back to the repo directory name when unconfigured.
+- `projects/` — `ProjectFinder` maps a repo path to a `ProjectInfo`. `resolve_repo()` first
+  reduces any checkout to its main checkout and repo name (from origin; never trust a worktree's
+  directory name, tools use random ids). Match order: location under a configured root, the
+  project's `remotes` list, a clone of the same repo under a root, then the repo name itself.
+  See `docs/adr/0004-project-grouping-tolerates-pooled-worktrees.md`.
 - `git/` — `GitOperations` runs every git command through `_run_git()`, which strips
   `GIT_DIR`/`GIT_INDEX_FILE`/`GIT_WORK_TREE`/`GIT_COMMON_DIR` from the subprocess environment
   so a hook invoked from inside another repo's worktree can't leak into which repo `-C`

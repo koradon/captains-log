@@ -226,6 +226,19 @@ def test_linked_worktree_uses_the_same_daily_log_and_heading(sandbox, tmp_path):
     assert f"- ({worktree_sha}) Fix checkout path handling" in content
 
 
+def test_heading_uses_origin_name_for_renamed_clone(sandbox):
+    home, remote, logs, source = sandbox
+    git(source, "remote", "add", "origin", "git@github.com:me/real-name.git")
+
+    result = update(source, "Rename clone")
+
+    assert result.returncode == 0
+    paths = git(remote, "ls-tree", "-r", "--name-only", "main").splitlines()
+    path = next(path for path in paths if path.endswith(".md"))
+    assert path.startswith("real-name/")
+    assert "## real-name" in git(remote, "show", f"main:{path}")
+
+
 def test_live_lock_reports_local_save_and_next_run_publishes_backlog(sandbox):
     home, remote, logs, source = sandbox
     lock = logs / ".git" / "index.lock"

@@ -24,7 +24,8 @@ validation only. Both setup paths install this split.
 
 The updater loads config, rejects privacy/recursion skips, resolves the project and log
 location, and registers pending state. Linked worktree commits use the main checkout for
-project matching and repository headings when Git reports a non-bare main checkout.
+project matching when Git reports a non-bare main checkout. Repository headings use the
+repo name from origin, else the main checkout's directory name.
 It takes an exclusive `fcntl.flock` for that log repository, then waits for Git locks
 and attempts pull before reading the log. It saves the source entry locally even when
 synchronization is blocked, then stages all pending
