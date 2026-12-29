@@ -17,7 +17,7 @@ from src.entries import EntryProcessor
 from src.git import CommitParser, GitOperations
 from src.git.publish_lock import publish_lock
 from src.logs import LogManager
-from src.projects import ProjectFinder
+from src.projects import ProjectFinder, resolve_repo
 from src.publication import PublicationRun
 
 
@@ -149,10 +149,12 @@ def _update(repo_name, repo_path, commit_sha, commit_msg, run, log_date=None):
     try:
         config = load_config()
         source_path = Path(repo_path).resolve()
-        main_checkout = GitOperations(source_path).main_checkout()
-        project_path = main_checkout or source_path
-        if main_checkout is not None:
-            repo_name = run.repo = main_checkout.name
+        project_path, resolved_name = resolve_repo(source_path)
+        # Pending records keep the directory name: replay searches checkouts by it.
+        if project_path != source_path:
+            run.repo = project_path.name
+        if (source_path / ".git").exists():
+            repo_name = resolved_name
 
         if config.global_log_repo == source_path or CommitParser.should_skip_commit(
             commit_sha,
@@ -166,7 +168,7 @@ def _update(repo_name, repo_path, commit_sha, commit_msg, run, log_date=None):
             return 0
 
         run.stage = "project"
-        project = ProjectFinder(config).find_project(str(project_path))
+        project = ProjectFinder(config).find_project(str(source_path))
         if project.is_private:
             print("Skipping log update: repository is private")
             return 0
@@ -232,7 +234,7 @@ def _update(repo_name, repo_path, commit_sha, commit_msg, run, log_date=None):
         run.exit_status = 1
         print(f"Error updating log: {exc}")
         if not run.record:
-            run.record = {"run": run.run_id, "repo": repo_name, "sha": commit_sha}
+            run.record = {"run": run.run_id, "repo": run.repo, "sha": commit_sha}
         if run.record:
             try:
                 run.update_pending(saved_locally=saved, error=str(exc))

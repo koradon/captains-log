@@ -1,13 +1,14 @@
 """Tests for the projects module."""
 
 import os
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from src.config import Config, ProjectConfig
-from src.projects import ProjectFinder, ProjectInfo
+from src.projects import ProjectFinder, ProjectInfo, resolve_repo
 from src.projects.project_finder import normalize_remote_url
 
 
@@ -639,3 +640,117 @@ def test_unrecognized_remotes_compare_literally(tmp_path, url):
     finder = ProjectFinder(Config.from_dict({}))
 
     assert finder._same_remote(tmp_path / "a", tmp_path / "b") is True
+
+
+def _init_repo(path, origin=None):
+    """Create a real repo with one commit, so worktrees can be added to it."""
+    path.mkdir(parents=True)
+    git = ["git", "-C", str(path), "-c", "user.name=T", "-c", "user.email=t@t"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "init"], check=True)
+    if origin:
+        subprocess.run([*git, "remote", "add", "origin", origin], check=True)
+    return path
+
+
+def _add_worktree(repo, path):
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "-q", "--detach", str(path)],
+        check=True,
+    )
+    return path
+
+
+def _umbrella_finder(root, **project):
+    return ProjectFinder(
+        Config.from_dict({"projects": {"umbrella": {"root": str(root), **project}}})
+    )
+
+
+def test_randomly_named_worktree_groups_with_clone_under_root(tmp_path):
+    origin = "git@github.com:me/facts.git"
+    _write_remote(tmp_path / "root" / "facts", "https://github.com/me/facts.git")
+    main = _init_repo(tmp_path / "fleet" / "facts", origin)
+    worktree = _add_worktree(main, tmp_path / "worktrees" / "eaabfa5a")
+
+    project = _umbrella_finder(tmp_path / "root").find_project(str(worktree))
+
+    assert project.name == "umbrella"
+
+
+def test_randomly_named_worktree_without_origin_uses_main_checkout_name(tmp_path):
+    main = _init_repo(tmp_path / "facts")
+    worktree = _add_worktree(main, tmp_path / "worktrees" / "eaabfa5a")
+
+    project = ProjectFinder(Config.from_dict({})).find_project(str(worktree))
+
+    assert project.name == "facts"
+
+
+def test_renamed_clone_uses_origin_name(tmp_path):
+    clone = tmp_path / "client-clone"
+    _write_remote(clone, "git@github.com:me/lab-client.git")
+
+    checkout, name = resolve_repo(clone)
+
+    assert (checkout, name) == (clone, "lab-client")
+
+
+def test_repeated_config_key_does_not_hide_conflicting_origin(tmp_path):
+    """configparser rejects repeated keys that Git, and VS Code, write freely."""
+    clone = tmp_path / "pool" / "api"
+    _write_remote(clone, "git@github.com:other/api.git")
+    with (clone / ".git" / "config").open("a") as config:
+        config.write('[branch "x"]\n\tbase = a\n\tbase = b\n')
+    _write_remote(tmp_path / "root" / "api", "git@github.com:me/api.git")
+
+    project = _umbrella_finder(tmp_path / "root").find_project(str(clone))
+
+    assert project.name == "api"
+
+
+@pytest.mark.parametrize(
+    ("nested_origin", "expected"),
+    [
+        ("https://github.com/me/orders.git", "umbrella"),
+        ("https://github.com/other/orders.git", "orders"),
+        (None, "orders"),
+    ],
+)
+def test_clone_in_category_directory_needs_equal_remotes(
+    tmp_path, nested_origin, expected
+):
+    nested = tmp_path / "root" / "services" / "orders"
+    if nested_origin:
+        _write_remote(nested, nested_origin)
+    else:
+        (nested / ".git").mkdir(parents=True)
+    clone = tmp_path / "orders-mr229"
+    _write_remote(clone, "git@github.com:me/orders.git")
+
+    project = _umbrella_finder(tmp_path / "root").find_project(str(clone))
+
+    assert project.name == expected
+
+
+@pytest.mark.parametrize("as_list", [True, False])
+def test_configured_remote_groups_repo_without_clone_under_root(tmp_path, as_list):
+    remote = "https://github.com/me/ios.git"
+    clone = tmp_path / "fleet" / "ios"
+    _write_remote(clone, "git@github.com:me/ios.git")
+    finder = _umbrella_finder(
+        tmp_path / "root", remotes=[remote] if as_list else remote
+    )
+
+    assert finder.find_project(str(clone)).name == "umbrella"
+
+
+def test_worktree_of_private_project_is_private(tmp_path):
+    main = _init_repo(tmp_path / "root" / "secret")
+    worktree = _add_worktree(main, tmp_path / "worktrees" / "eaabfa5a")
+
+    project = _umbrella_finder(tmp_path / "root", private=True).find_project(
+        str(worktree)
+    )
+
+    assert project.is_private is True

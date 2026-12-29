@@ -56,3 +56,12 @@ Canonicalization accepts only credential-free HTTP(S) URLs without ports,
 `git@host:owner/repo[.git]`, and `ssh://git@host/owner/repo[.git]` without ports.
 HTTP(S) also accepts a trailing slash. Only the host is lowercased; paths remain
 case-sensitive. All other forms compare literally and never equal canonical forms.
+
+### Amendment (2026-12-29): the directory name is only a fallback
+
+Some tools name worktrees by random id, so the directory name carries no information about the
+repo. `resolve_repo()` now derives the name from origin, else from the main checkout's
+directory. A clone one category level below a root (`<root>/services/<repo>`) also counts, but
+only when both remotes are known and equal. A project's `remotes` list covers repos that have
+no clone under its root. Origin is read with `git config`, because `configparser` rejects
+repeated keys that Git accepts, which silently disabled the remote check.
